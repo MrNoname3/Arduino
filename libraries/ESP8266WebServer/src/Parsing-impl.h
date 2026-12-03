@@ -336,7 +336,9 @@ template <typename ServerType>
 int ESP8266WebServerTemplate<ServerType>::_uploadReadByte(ClientType& client){
   int res = client.read();
   if(res == -1){
-    while(!client.available() && client.connected())
+    // a client that stays connected but stops sending gives up after HTTP_MAX_POST_WAIT
+    const unsigned long start = millis();
+    while(!client.available() && client.connected() && millis() - start < HTTP_MAX_POST_WAIT)
       yield();
     res = client.read();
   }
