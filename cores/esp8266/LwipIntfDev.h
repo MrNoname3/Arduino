@@ -351,6 +351,9 @@ void LwipIntfDev<RawDev>::end()
 {
     if (_started)
     {
+        // netif_remove() leaves the DHCP client running; this releases the lease and clears
+        // the address it gave, so the next begin() asks for a new one
+        dhcp_release_and_stop(&_netif);
         netif_remove(&_netif);
         _started = false;
         RawDev::end();
