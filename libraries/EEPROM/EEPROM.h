@@ -31,7 +31,8 @@ public:
   EEPROMClass(uint32_t sector);
   EEPROMClass(void);
 
-  void begin(size_t size);
+  // false when size is 0, is cut down to one flash sector, or the sector cannot be read
+  bool begin(size_t size);
   uint8_t read(int const address);
   void write(int const address, uint8_t const val);
   // The AVR core's name for a write that leaves an unchanged byte alone, which write() already does

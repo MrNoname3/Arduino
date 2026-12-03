@@ -43,14 +43,16 @@ EEPROMClass::EEPROMClass(void)
 {
 }
 
-void EEPROMClass::begin(size_t size) {
+bool EEPROMClass::begin(size_t size) {
   if (size <= 0) {
     DEBUGV("EEPROMClass::begin error, size == 0\n");
-    return;
+    return false;
   }
+  bool ok = true;
   if (size > SPI_FLASH_SEC_SIZE) {
     DEBUGV("EEPROMClass::begin error, %d > %d\n", size, SPI_FLASH_SEC_SIZE);
     size = SPI_FLASH_SEC_SIZE;
+    ok = false;
   }
 
   size = (size + 3) & (~3);
@@ -67,9 +69,11 @@ void EEPROMClass::begin(size_t size) {
 
   if (!ESP.flashRead(_sector * SPI_FLASH_SEC_SIZE, reinterpret_cast<uint32_t*>(_data), _size)) {
     DEBUGV("EEPROMClass::begin flash read failed\n");
+    ok = false;
   }
 
   _dirty = false; //make sure dirty is cleared in case begin() is called 2nd+ time
+  return ok;
 }
 
 bool EEPROMClass::end() {
