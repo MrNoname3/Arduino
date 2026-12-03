@@ -445,12 +445,21 @@ int HTTPClient::sendRequest(const char * type, const uint8_t * payload, size_t s
     int code;
     bool redirect = false;
     uint16_t redirectCount = 0;
+    // handleHeaderResponse() clears _headers, so each redirected request starts again from this copy;
+    // like a browser, it is not sent to another host, as it may carry credentials or cookies
+    const String requestHeaders = _headers;
+    const String requestHost = _host;
+    const uint16_t requestPort = _port;
     do {
-        // wipe out any existing headers from previous request
+        // wipe out any existing response headers from previous request
         for(size_t i = 0; i < _headerKeysCount; i++) {
             if (_currentHeaders[i].value.length() > 0) {
                 _currentHeaders[i].value.clear();
             }
+        }
+
+        if (redirect && _host.equalsIgnoreCase(requestHost) && _port == requestPort) {
+            _headers = requestHeaders;
         }
 
         DEBUG_HTTPCLIENT("[HTTP-Client][sendRequest] type: '%s' redirCount: %d\n", type, redirectCount);
