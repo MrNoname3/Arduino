@@ -292,17 +292,10 @@ boolean LwipIntfDev<RawDev>::begin(const uint8_t* macAddress, const uint16_t mtu
     {
         // IP not set, starting DHCP
         _netif.flags |= NETIF_FLAG_UP;
-        switch (dhcp_start(&_netif))
+        if (dhcp_start(&_netif) != ERR_OK)
         {
-        case ERR_OK:
-            break;
-
-        case ERR_IF:
+            netif_remove(&_netif);
             RawDev::end();
-            return false;
-
-        default:
-            end();
             return false;
         }
     }
