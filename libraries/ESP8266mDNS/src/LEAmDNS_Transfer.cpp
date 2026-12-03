@@ -408,7 +408,9 @@ namespace MDNSImplementation
                                        uint16_t                               p_u16QueryType,
                                        stcMDNSServiceQuery::stcAnswer* p_pKnownAnswers /*= 0*/)
     {
-        bool bResult = false;
+        // queryHost() and queryService() send through here straight from user code
+        stcUserCallScope userCall(*this);
+        bool             bResult = false;
 
         stcMDNSSendParameter sendParameter;
         if (0 != ((sendParameter.m_pQuestions = new stcMDNS_RRQuestion)))

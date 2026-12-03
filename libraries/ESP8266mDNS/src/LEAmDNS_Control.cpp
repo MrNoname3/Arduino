@@ -99,6 +99,26 @@ namespace MDNSImplementation
                 (_allocUDPContext()));                    // Restart UDP
     }
 
+    /*
+        MDNSResponder::_drainDeferredRx
+
+        Ends a user call: packets that arrived while it ran are parsed here.
+        Repeats if one was deferred while the previous batch was being parsed.
+    */
+    void MDNSResponder::_drainDeferredRx(void)
+    {
+        do
+        {
+            m_bUserCallActive = true;
+            m_bRxDeferred     = false;
+            while ((m_pUDPContext) && (m_pUDPContext->next()))
+            {
+                _parseMessage();
+            }
+            m_bUserCallActive = false;
+        } while (m_bRxDeferred);
+    }
+
     /**
         RECEIVING
     */

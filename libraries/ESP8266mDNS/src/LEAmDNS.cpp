@@ -54,7 +54,8 @@ namespace MDNSImplementation
     */
     MDNSResponder::MDNSResponder(void) :
         m_pServices(0), m_pUDPContext(0), m_pcHostname(0), m_pServiceQueries(0),
-        m_fnServiceTxtCallback(0), m_bLwipCb(false), m_bRestarting(false)
+        m_fnServiceTxtCallback(0), m_bLwipCb(false), m_bRestarting(false), m_bUserCallActive(false),
+        m_bRxDeferred(false)
     {
     }
 
@@ -134,7 +135,8 @@ namespace MDNSImplementation
     */
     bool MDNSResponder::close(void)
     {
-        bool bResult = false;
+        stcUserCallScope userCall(*this);
+        bool             bResult = false;
 
         if (0 != m_pUDPContext)
         {
@@ -268,7 +270,8 @@ namespace MDNSImplementation
     */
     bool MDNSResponder::removeService(const MDNSResponder::hMDNSService p_hService)
     {
-        stcMDNSService* pService = 0;
+        stcUserCallScope userCall(*this);
+        stcMDNSService*  pService = 0;
         bool bResult = (((pService = _findService(p_hService)))
                         && (_announceService(*pService, false)) && (_releaseService(pService)));
         DEBUG_EX_ERR(if (!bResult) {
@@ -1319,6 +1322,7 @@ namespace MDNSImplementation
     */
     bool MDNSResponder::update(void)
     {
+        stcUserCallScope userCall(*this);
         return _process(true);
     }
 
@@ -1330,6 +1334,7 @@ namespace MDNSImplementation
     */
     bool MDNSResponder::announce(void)
     {
+        stcUserCallScope userCall(*this);
         return (_announce(true, true));
     }
 

@@ -1192,11 +1192,36 @@ namespace MDNSImplementation
         stcProbeInformation               m_HostProbeInformation;
         bool                              m_bLwipCb;
         bool                              m_bRestarting;
+        bool                              m_bUserCallActive;
+        bool                              m_bRxDeferred;
 
         /** CONTROL **/
         /* MAINTENANCE */
         bool _process(bool p_bUserContext);
         bool _restart(void);
+
+        /* RX DEFERRAL */
+        // The receive callback runs from the lwIP stack, so it can fire while a user call is
+        // yielding inside a send; it then only records that packets are waiting, and the user
+        // call parses them once it is done with the shared UdpContext.
+        void _drainDeferredRx(void);
+        struct stcUserCallScope
+        {
+            MDNSResponder& m_rResponder;
+            bool           m_bOutermost;
+            explicit stcUserCallScope(MDNSResponder& p_rResponder) :
+                m_rResponder(p_rResponder), m_bOutermost(!p_rResponder.m_bUserCallActive)
+            {
+                m_rResponder.m_bUserCallActive = true;
+            }
+            ~stcUserCallScope()
+            {
+                if (m_bOutermost)
+                {
+                    m_rResponder._drainDeferredRx();
+                }
+            }
+        };
 
         /* RECEIVING */
         bool _parseMessage(void);
