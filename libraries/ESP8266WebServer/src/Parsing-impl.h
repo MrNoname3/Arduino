@@ -420,9 +420,12 @@ bool ESP8266WebServerTemplate<ServerType>::_parseForm(ClientType& client, const 
             }
             DBGWS("PostArg Value: %s\n\n", argValue.c_str());
 
-            RequestArgument& arg = postArgs[postArgsLen++];
-            arg.key = argName;
-            arg.value = argValue;
+            // fields beyond WEBSERVER_MAX_POST_ARGS are read and dropped
+            if (postArgsLen < WEBSERVER_MAX_POST_ARGS){
+              RequestArgument& arg = postArgs[postArgsLen++];
+              arg.key = argName;
+              arg.value = argValue;
+            }
 
             if (line == ("--"+boundary+"--")){
               DBGWS("Done Parsing POST\n");
