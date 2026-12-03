@@ -744,7 +744,7 @@ void HTTPClient::collectHeaders(const char* headerKeys[], const size_t headerKey
 const String& HTTPClient::header(const char* name)
 {
     for(size_t i = 0; i < _headerKeysCount; ++i) {
-        if(_currentHeaders[i].key == name) {
+        if(name && strcasecmp(_currentHeaders[i].key.c_str(), name) == 0) {
             return _currentHeaders[i].value;
         }
     }
@@ -775,7 +775,7 @@ int HTTPClient::headers()
 bool HTTPClient::hasHeader(const char* name)
 {
     for(size_t i = 0; i < _headerKeysCount; ++i) {
-        if((_currentHeaders[i].key == name) && (_currentHeaders[i].value.length() > 0)) {
+        if(name && (strcasecmp(_currentHeaders[i].key.c_str(), name) == 0) && (_currentHeaders[i].value.length() > 0)) {
             return true;
         }
     }
