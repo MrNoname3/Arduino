@@ -971,6 +971,9 @@ int HTTPClient::handleHeaderResponse()
                     DEBUG_HTTPCLIENT("[HTTP-Client][handleHeaderResponse] Transfer-Encoding: %s\n", transferEncoding.c_str());
                     if(transferEncoding.equalsIgnoreCase(F("chunked"))) {
                         _transferEncoding = HTTPC_TE_CHUNKED;
+                    } else if(transferEncoding.equalsIgnoreCase(F("identity"))) {
+                        // RFC 2616 coding, dropped by RFC 7230 but still sent by some servers
+                        _transferEncoding = HTTPC_TE_IDENTITY;
                     } else {
                         _returnCode = HTTPC_ERROR_ENCODING;
                         return _returnCode;
