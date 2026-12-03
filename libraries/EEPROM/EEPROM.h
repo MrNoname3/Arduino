@@ -34,6 +34,8 @@ public:
   void begin(size_t size);
   uint8_t read(int const address);
   void write(int const address, uint8_t const val);
+  // The AVR core's name for a write that leaves an unchanged byte alone, which write() already does
+  void update(int const address, uint8_t const val) { write(address, val); }
   bool commit();
   bool end();
 

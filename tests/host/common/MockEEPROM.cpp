@@ -69,6 +69,11 @@ void EEPROMClass::end()
         close(_fd);
 }
 
+void EEPROMClass::update(int addr, uint8_t value)
+{
+    write(addr, value);
+}
+
 bool EEPROMClass::commit()
 {
     return true;
