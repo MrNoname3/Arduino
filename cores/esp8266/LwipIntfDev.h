@@ -226,6 +226,13 @@ boolean LwipIntfDev<RawDev>::config(IPAddress local_ip, IPAddress dns)
 template<class RawDev>
 boolean LwipIntfDev<RawDev>::begin(const uint8_t* macAddress, const uint16_t mtu)
 {
+    if (_started)
+    {
+        // _netif is already in lwIP's list; adding it again would corrupt the list
+        DEBUGV("LwipIntfDev: begin() while started, call end() first\n");
+        return false;
+    }
+
     if (mtu)
     {
         _mtu = mtu;
