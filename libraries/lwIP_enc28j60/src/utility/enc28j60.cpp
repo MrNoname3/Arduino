@@ -75,6 +75,9 @@ void serial_printf(const char* fmt, ...)
 #define ECON1_RXEN 0x04
 #define ECON1_TXRTS 0x08
 
+#define EIE_PKTIE 0x40
+#define EIE_INTIE 0x80
+
 #define ECON2_AUTOINC 0x80
 #define ECON2_PKTDEC 0x40
 
@@ -162,9 +165,9 @@ void serial_printf(const char* fmt, ...)
 // The ENC28J60 SPI Interface supports clock speeds up to 20 MHz
 static const SPISettings spiSettings(20000000, MSBFIRST, SPI_MODE0);
 
-ENC28J60::ENC28J60(int8_t cs, SPIClass& spi, int8_t intr) : _bank(ERXTX_BANK), _cs(cs), _spi(spi)
+ENC28J60::ENC28J60(int8_t cs, SPIClass& spi, int8_t intr) :
+    _bank(ERXTX_BANK), _cs(cs), _spi(spi), _intr(intr)
 {
-    (void)intr;
 }
 
 void ENC28J60::enc28j60_arch_spi_select(void)
@@ -525,6 +528,12 @@ bool ENC28J60::reset(void)
 
     /* Turn on autoincrement for buffer access */
     setregbitfield(ECON2, ECON2_AUTOINC);
+
+    /* INT stays asserted while received packets are pending (EPKTCNT > 0) */
+    if (_intr >= 0)
+    {
+        setregbitfield(EIE, EIE_PKTIE | EIE_INTIE);
+    }
 
     /* Turn on reception */
     writereg(ECON1, ECON1_RXEN);

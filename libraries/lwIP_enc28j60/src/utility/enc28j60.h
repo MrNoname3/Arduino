@@ -103,7 +103,7 @@ public:
 protected:
     static constexpr bool interruptIsPossible()
     {
-        return false;
+        return true;
     }
 
     /**
@@ -159,6 +159,7 @@ private:
     uint8_t   _bank;
     int8_t    _cs;
     SPIClass& _spi;
+    int8_t    _intr;
 
     const uint8_t* _localMac;
 

@@ -46,6 +46,10 @@
 #define DEFAULT_MTU 1500
 #endif
 
+#ifndef INTR_FALLBACK_POLL_MS
+#define INTR_FALLBACK_POLL_MS 10
+#endif
+
 enum EthernetLinkStatus
 {
     Unknown,
@@ -57,6 +61,8 @@ template<class RawDev>
 class LwipIntfDev: public LwipIntf, public RawDev
 {
 public:
+    // intr: the chip's active-low INT pin, or -1; with a pin the chip is read over SPI only while
+    // INT is asserted, and every INTR_FALLBACK_POLL_MS regardless, instead of every 100 us
     LwipIntfDev(int8_t cs = SS, SPIClass& spi = SPI, int8_t intr = -1) :
         RawDev(cs, spi, intr), _mtu(DEFAULT_MTU), _intrPin(intr), _started(false), _default(false)
     {
@@ -165,6 +171,7 @@ protected:
 
     uint16_t _mtu;
     int8_t   _intrPin;
+    uint32_t _lastPollMs = 0;
     uint8_t  _macAddress[6];
     bool     _started;
     bool     _scheduled;
@@ -312,7 +319,7 @@ boolean LwipIntfDev<RawDev>::begin(const uint8_t* macAddress, const uint16_t mtu
     {
         if (RawDev::interruptIsPossible())
         {
-            // attachInterrupt(_intrPin, [&]() { this->handlePackets(); }, FALLING);
+            pinMode(_intrPin, INPUT);
         }
         else
         {
@@ -322,7 +329,7 @@ boolean LwipIntfDev<RawDev>::begin(const uint8_t* macAddress, const uint16_t mtu
         }
     }
 
-    if (_intrPin < 0 && !_scheduled)
+    if (!_scheduled)
     {
         _scheduled = schedule_recurrent_function_us(
             [&]()
@@ -332,7 +339,15 @@ boolean LwipIntfDev<RawDev>::begin(const uint8_t* macAddress, const uint16_t mtu
                     _scheduled = false;
                     return false;
                 }
-                this->handlePackets();
+                // INT is level-sensed, so frames left pending by handlePackets() keep it asserted;
+                // the fallback poll covers an event the chip failed to signal (ENC28J60 errata)
+                const uint32_t now = millis();
+                if (_intrPin < 0 || digitalRead(_intrPin) == LOW
+                    || now - _lastPollMs >= INTR_FALLBACK_POLL_MS)
+                {
+                    _lastPollMs = now;
+                    this->handlePackets();
+                }
                 return true;
             },
             100);

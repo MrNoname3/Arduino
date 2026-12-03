@@ -203,10 +203,7 @@ void Wiznet5100::wizchip_sw_reset()
     setSHAR(_mac_address);
 }
 
-Wiznet5100::Wiznet5100(int8_t cs, SPIClass& spi, int8_t intr) : _spi(spi), _cs(cs)
-{
-    (void)intr;
-}
+Wiznet5100::Wiznet5100(int8_t cs, SPIClass& spi, int8_t intr) : _spi(spi), _cs(cs), _intr(intr) { }
 
 boolean Wiznet5100::begin(const uint8_t* mac_address)
 {
@@ -238,6 +235,12 @@ boolean Wiznet5100::begin(const uint8_t* mac_address)
     {
         // Failed to put socket 0 into MACRaw mode
         return false;
+    }
+
+    if (_intr >= 0)
+    {
+        setSn_IR(0xFF);
+        wizchip_write(IMR, 0x01);  // socket 0 only
     }
 
     // Success
@@ -277,6 +280,12 @@ uint16_t Wiznet5100::readFrame(uint8_t* buffer, uint16_t bufsize)
 
 uint16_t Wiznet5100::readFrameSize()
 {
+    if (_intr >= 0)
+    {
+        // cleared before the buffer is checked, so a frame arriving after the check raises it again
+        setSn_IR(Sn_IR_RECV);
+    }
+
     uint16_t len = getSn_RX_RSR();
 
     if (len == 0)

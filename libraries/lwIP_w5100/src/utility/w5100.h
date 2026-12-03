@@ -100,7 +100,7 @@ public:
 protected:
     static constexpr bool interruptIsPossible()
     {
-        return false;
+        return true;
     }
 
     /**
@@ -143,6 +143,7 @@ private:
 
     SPIClass& _spi;
     int8_t    _cs;
+    int8_t    _intr;
     uint8_t   _mac_address[6];
 
     /**
