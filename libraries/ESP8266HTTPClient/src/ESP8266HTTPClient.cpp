@@ -434,6 +434,20 @@ int HTTPClient::sendRequest(const char * type, const String& payload)
 }
 
 /**
+ * true when an absolute URL carries user[:password]@ before its host
+ */
+static bool hasUserinfo(const String& url)
+{
+    const int scheme = url.indexOf(F("://"));
+    if (scheme < 0) {
+        return false;
+    }
+    const int at = url.indexOf('@', scheme + 3);
+    const int path = url.indexOf('/', scheme + 3);
+    return at >= 0 && (path < 0 || at < path);
+}
+
+/**
  * sendRequest
  * @param type const char *           "GET", "POST", ....
  * @param payload const uint8_t *     data for the message body if null not send
@@ -450,6 +464,9 @@ int HTTPClient::sendRequest(const char * type, const uint8_t * payload, size_t s
     const String requestHeaders = _headers;
     const String requestHost = _host;
     const uint16_t requestPort = _port;
+    // the same holds for setAuthorization(), unless the redirect URL names credentials of its own
+    const String requestAuthorization = _base64Authorization;
+    bool redirectCredentials = false;
     do {
         // wipe out any existing response headers from previous request
         for(size_t i = 0; i < _headerKeysCount; i++) {
@@ -458,8 +475,14 @@ int HTTPClient::sendRequest(const char * type, const uint8_t * payload, size_t s
             }
         }
 
-        if (redirect && _host.equalsIgnoreCase(requestHost) && _port == requestPort) {
-            _headers = requestHeaders;
+        if (redirect) {
+            const bool sameHost = _host.equalsIgnoreCase(requestHost) && _port == requestPort;
+            if (sameHost) {
+                _headers = requestHeaders;
+            }
+            if (!redirectCredentials) {
+                _base64Authorization = sameHost ? requestAuthorization : emptyString;
+            }
         }
 
         DEBUG_HTTPCLIENT("[HTTP-Client][sendRequest] type: '%s' redirCount: %d\n", type, redirectCount);
@@ -510,6 +533,7 @@ int HTTPClient::sendRequest(const char * type, const uint8_t * payload, size_t s
                     ) {
                         redirectCount += 1;
                         DEBUG_HTTPCLIENT("[HTTP-Client][sendRequest] following redirect (the same method): '%s' redirCount: %d\n", _location.c_str(), redirectCount);
+                        redirectCredentials = hasUserinfo(_location);
                         if (!setURL(_location)) {
                             DEBUG_HTTPCLIENT("[HTTP-Client][sendRequest] failed setting URL for redirection\n");
                             // no redirection
@@ -526,6 +550,7 @@ int HTTPClient::sendRequest(const char * type, const uint8_t * payload, size_t s
                 case HTTP_CODE_SEE_OTHER: {
                     redirectCount += 1;
                     DEBUG_HTTPCLIENT("[HTTP-Client][sendRequest] following redirect (dropped to GET/HEAD): '%s' redirCount: %d\n", _location.c_str(), redirectCount);
+                    redirectCredentials = hasUserinfo(_location);
                     if (!setURL(_location)) {
                         DEBUG_HTTPCLIENT("[HTTP-Client][sendRequest] failed setting URL for redirection\n");
                         // no redirection
