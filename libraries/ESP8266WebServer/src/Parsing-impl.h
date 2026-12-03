@@ -390,10 +390,12 @@ bool ESP8266WebServerTemplate<ServerType>::_parseForm(ClientType& client, const 
           argType = FPSTR(mimeTable[txt].mimeType);
           line = client.readStringUntil('\r');
           client.readStringUntil('\n');
-          if (line.length() > 12 && line.substring(0, 12).equalsIgnoreCase(FPSTR(Content_Type))){
-            argType = line.substring(line.indexOf(':')+2);
-            //skip next line
-            client.readStringUntil('\r');
+          // part headers end at the first empty line; only Content-Type is kept
+          while (line.length() > 0){
+            if (line.length() > 12 && line.substring(0, 12).equalsIgnoreCase(FPSTR(Content_Type))){
+              argType = line.substring(line.indexOf(':')+2);
+            }
+            line = client.readStringUntil('\r');
             client.readStringUntil('\n');
           }
           DBGWS("PostArg Type: %s\n", argType.c_str());
