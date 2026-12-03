@@ -362,6 +362,17 @@ bool ESP8266WebServerTemplate<ServerType>::_parseForm(ClientType& client, const 
   if (line == ("--"+boundary)){
     std::unique_ptr<RequestArgument[]> postArgs(new RequestArgument[WEBSERVER_MAX_POST_ARGS]);
     int postArgsLen = 0;
+    // reads one CRLF line; false once the client has gone or sent nothing for HTTP_MAX_POST_WAIT
+    unsigned long lastData = millis();
+    auto readLine = [&](String& out) {
+      out = client.readStringUntil('\r');
+      client.readStringUntil('\n');
+      if (out.length() > 0 || client.available()) {
+        lastData = millis();
+        return true;
+      }
+      return client.connected() && millis() - lastData < HTTP_MAX_POST_WAIT;
+    };
     while(1){
       String argName;
       String argValue;
@@ -369,8 +380,7 @@ bool ESP8266WebServerTemplate<ServerType>::_parseForm(ClientType& client, const 
       String argFilename;
       bool argIsFile = false;
 
-      line = client.readStringUntil('\r');
-      client.readStringUntil('\n');
+      if (!readLine(line)) return false;
       if (line.length() > 19 && line.substring(0, 19).equalsIgnoreCase(F("Content-Disposition"))){
         int nameStart = line.indexOf('=');
         if (nameStart != -1){
@@ -403,8 +413,7 @@ bool ESP8266WebServerTemplate<ServerType>::_parseForm(ClientType& client, const 
           DBGWS("PostArg Type: %s\n", argType.c_str());
           if (!argIsFile){
             while(1){
-              line = client.readStringUntil('\r');
-              client.readStringUntil('\n');
+              if (!readLine(line)) return false;
               if (line.startsWith("--"+boundary)) break;
               if (argValue.length() > 0) argValue += '\n';
               argValue += line;
