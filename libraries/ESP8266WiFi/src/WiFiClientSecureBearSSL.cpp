@@ -598,6 +598,11 @@ int WiFiClientSecureCtx::_run_until(unsigned target, bool blocking) {
 
 bool WiFiClientSecureCtx::_wait_for_handshake() {
   _handshake_done = false;
+  // _run_until() reads its limit from _timeout, which is handed back unchanged afterwards
+  const unsigned long streamTimeout = _timeout;
+  if (_handshake_timeout) {
+    _timeout = _handshake_timeout;
+  }
   while (!_handshake_done && _clientConnected()) {
     int ret = _run_until(BR_SSL_SENDAPP);
     if (ret < 0) {
@@ -609,6 +614,7 @@ bool WiFiClientSecureCtx::_wait_for_handshake() {
     }
     optimistic_yield(1000);
   }
+  _timeout = streamTimeout;
   return _handshake_done;
 }
 

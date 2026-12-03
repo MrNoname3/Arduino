@@ -195,6 +195,14 @@ setSession(BearSSL::Session &sess)
 
 If you are connecting to a server repeatedly in a fixed time period (usually 30 or 60 minutes, but normally configurable at the server), a TLS session can be used to cache crypto settings and speed up connections significantly.
 
+Handshake Timeout
+~~~~~~~~~~~~~~~~~
+
+setHandshakeTimeout(unsigned long seconds)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Limits each TLS handshake of this client to the given number of seconds; `connect()` fails once it is exceeded.  The setting is kept across connections.  `setTimeout()` does not reach the handshake, which otherwise has 15 seconds.  The ESP32 core's `NetworkClientSecure` has a call of the same name and unit.
+
 Errors
 ~~~~~~
 

@@ -127,6 +127,12 @@ class WiFiClientSecureCtx : public WiFiClient {
     // Sets the requested buffer size for transmit and receive
     void setBufferSizes(int recv, int xmit);
 
+    // Limits each TLS handshake to this many seconds, as the ESP32 core's call of the same name does;
+    // 0 (the default) keeps the 15 s the client otherwise allows a handshake
+    void setHandshakeTimeout(unsigned long seconds) {
+      _handshake_timeout = seconds * 1000;
+    }
+
     // Returns whether MFLN negotiation for the above buffer sizes succeeded (after connection)
     int getMFLNStatus() {
       return connected() && br_ssl_engine_get_mfln_negotiated(_eng);
@@ -187,6 +193,7 @@ class WiFiClientSecureCtx : public WiFiClient {
     int _iobuf_in_size;
     int _iobuf_out_size;
     bool _handshake_done;
+    unsigned long _handshake_timeout = 0; // ms, 0 = keep _timeout
     bool _oom_err;
 
     // Optional storage space pointer for session parameters
@@ -319,6 +326,8 @@ class WiFiClientSecure : public WiFiClient {
 
     // Allow sessions to be saved/restored automatically to a memory area
     void setSession(Session *session) { _ctx->setSession(session); }
+
+    void setHandshakeTimeout(unsigned long seconds) { _ctx->setHandshakeTimeout(seconds); }
 
     // Don't validate the chain, just accept whatever is given.  VERY INSECURE!
     void setInsecure() { _ctx->setInsecure(); }
