@@ -167,4 +167,14 @@ TEST_CASE("SD.h FILE_WRITE macro is append", "[fs]")
     REQUIRE(u == 0);
 }
 
+TEST_CASE("SD.h totalBlocks() counts the blocks of every cluster", "[fs]")
+{
+    SDFS_MOCK_DECLARE(64, 8, 512, "");
+    REQUIRE(SDFS.begin());
+    REQUIRE(SD.begin(4));
+    REQUIRE(SD.blocksPerCluster() > 1);
+    const uint64_t blockBytes = (uint64_t)SD.totalBlocks() * SD.blockSize();
+    REQUIRE(blockBytes == SD.size64());
+}
+
 };  // namespace sdfs_test
