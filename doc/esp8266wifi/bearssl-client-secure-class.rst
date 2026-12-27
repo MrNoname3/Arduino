@@ -250,6 +250,16 @@ setTLS13OrOlder()
 
 Connect with TLS 1.3, or with an older version if the server does not support it.  `setSSLVersion()` sets the oldest version which is accepted.  The code of both TLS 1.3 and TLS 1.2 is linked, about 12 KB more than with TLS 1.2 alone.  Session resumption is not supported in either version.
 
+unsigned getTLSVersion()
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+Returns the TLS version of the open connection: `BR_TLS10`, `BR_TLS11`, `BR_TLS12` or `BR_TLS13`.  Returns 0 when not connected.
+
+uint16_t getCipherSuite()
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Returns the cipher suite of the open connection, one of the `BR_TLS_*` or `BR_TLS13_*` values.  Returns 0 when not connected.
+
 Build-time Cipher Profiles
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 

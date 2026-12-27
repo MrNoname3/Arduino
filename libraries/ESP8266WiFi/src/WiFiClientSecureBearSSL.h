@@ -155,6 +155,16 @@ class WiFiClientSecureCtx : public WiFiClient {
       return connected() && br_ssl_engine_get_mfln_negotiated(_eng);
     }
 
+    // Returns the TLS version in use, BR_TLS10...BR_TLS13, or 0 when not connected
+    unsigned getTLSVersion() {
+      return connected() ? br_ssl_engine_get_version(_eng) : 0;
+    }
+
+    // Returns the cipher suite in use (a BR_TLS_* or BR_TLS13_* value), or 0 when not connected
+    uint16_t getCipherSuite() {
+      return connected() ? _eng->session.cipher_suite : 0;
+    }
+
     // Return an error code and possibly a text string in a passed-in buffer with last SSL failure
     int getLastSSLError(char *dest = NULL, size_t len = 0);
 
@@ -391,6 +401,12 @@ class WiFiClientSecure : public WiFiClient {
 
     // Returns whether MFLN negotiation for the above buffer sizes succeeded (after connection)
     int getMFLNStatus() { return _ctx->getMFLNStatus(); }
+
+    // Returns the TLS version in use, BR_TLS10...BR_TLS13, or 0 when not connected
+    unsigned getTLSVersion() { return _ctx->getTLSVersion(); }
+
+    // Returns the cipher suite in use (a BR_TLS_* or BR_TLS13_* value), or 0 when not connected
+    uint16_t getCipherSuite() { return _ctx->getCipherSuite(); }
 
     // Return an error code and possibly a text string in a passed-in buffer with last SSL failure
     int getLastSSLError(char *dest = NULL, size_t len = 0) { return _ctx->getLastSSLError(dest, len); }
