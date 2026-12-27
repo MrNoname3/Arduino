@@ -546,6 +546,11 @@ int WiFiClientSecureCtx::_run_until(unsigned target, bool blocking) {
         */
         return -1;
       }
+      if (!_handshake_done) {
+        // The engine may compute a signature next: the record leaves only when the system
+        // runs, and is dropped after waiting a quarter of a second for it.
+        optimistic_yield(0);
+      }
       if (wlen > 0) {
         br_ssl_engine_sendrec_ack(_eng, wlen);
       }
