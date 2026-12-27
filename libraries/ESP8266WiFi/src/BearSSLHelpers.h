@@ -218,8 +218,13 @@ class SigningVerifier : public UpdaterVerifyClass {
     PublicKey *_pubKey;
 };
 
+// Calls the function that starts a handshake: through a pointer, so that the thunk does not
+// refer to a function that the application may not need.
+extern "C" int bssl_call_reset(int (*reset)(void *ctx, const char *hostName), void *ctx, const char *hostName);
+
 // Stack thunked versions of calls
 extern "C" {
+extern int thunk_bssl_call_reset(int (*reset)(void *ctx, const char *hostName), void *ctx, const char *hostName);
 extern unsigned char *thunk_br_ssl_engine_recvapp_buf( const br_ssl_engine_context *cc, size_t *len);
 extern void thunk_br_ssl_engine_recvapp_ack(br_ssl_engine_context *cc, size_t len);
 extern unsigned char *thunk_br_ssl_engine_recvrec_buf( const br_ssl_engine_context *cc, size_t *len);

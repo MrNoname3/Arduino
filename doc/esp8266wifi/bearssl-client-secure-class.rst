@@ -238,6 +238,18 @@ setSSLVersion(uint32_t min, uint32_t max)
 
 Valid values for min and max are `BR_TLS10`, `BR_TLS11`, `BR_TLS12`.  Min and max may be set to the same value if only a single TLS version is desired.
 
+setTLS13()
+^^^^^^^^^^
+
+Connect with TLS 1.3 only.  A server without TLS 1.3 is refused with `BR_ERR_UNSUPPORTED_VERSION`; `setSSLVersion()` has no effect.  `setCiphers()` accepts the `BR_TLS13_*` suites; without it, all three are offered.  Session resumption is not supported: `setSession()` is ignored.  The TLS 1.3 code is linked only if this function or `setTLS13OrOlder()` is called.
+
+An RSA client certificate must be set with `setClientRSACertPSS()`, because TLS 1.3 requires RSA/PSS signatures; with `setClientRSACert()`, no certificate is sent, unless the sketch is built with `-DBEARSSL_SSL_TLS13_ONLY`.  `setClientECCert()` works with all versions.
+
+setTLS13OrOlder()
+^^^^^^^^^^^^^^^^^
+
+Connect with TLS 1.3, or with an older version if the server does not support it.  `setSSLVersion()` sets the oldest version which is accepted.  The code of both TLS 1.3 and TLS 1.2 is linked, about 12 KB more than with TLS 1.2 alone.  Session resumption is not supported in either version.
+
 Build-time Cipher Profiles
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -248,3 +260,10 @@ Build-time Cipher Profiles
 * TLS 1.2 ECDHE+AEAD ciphers only (`-DBEARSSL_SSL_AEAD_ONLY`): TLS 1.2 with ECDHE key exchange and ChaCha20-Poly1305 or AES-GCM only.  CBC, CCM, 3DES, static ECDH and RSA key exchange are left out, as are the TLS 1.0/1.1 PRF and the MD5, SHA-1 and SHA-224 hashes, so these are neither offered nor accepted in signatures or certificates.  `setSSLVersion()` refuses a minimum below `BR_TLS12` and `setCiphersLessSecure()` returns `false`.  Servers that only support older suites or SHA-1 signed certificates cannot be reached with this profile.
 
 The two flags are mutually exclusive.
+
+These flags can be added to the default or the AEAD-only profile:
+
+* `-DBEARSSL_SSL_NO_X25519`: only the NIST curves P-256, P-384 and P-521 are offered, and the Curve25519 code is not linked (about 6 KB).
+* `-DBEARSSL_SSL_TLS13_ONLY`: clients use TLS 1.3 only, and the TLS 1.2 client code is not linked.  It implies `-DBEARSSL_SSL_AEAD_ONLY`.
+
+Client certificate code needs no flag: it is linked only if `setClientRSACert()`, `setClientRSACertPSS()` or `setClientECCert()` is called.

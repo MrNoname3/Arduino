@@ -29,6 +29,11 @@
 #include "BearSSLHelpers.h"
 #include "CertStoreBearSSL.h"
 
+// TLS 1.3 has AEAD suites only
+#if defined(BEARSSL_SSL_TLS13_ONLY) && !defined(BEARSSL_SSL_AEAD_ONLY)
+#define BEARSSL_SSL_AEAD_ONLY
+#endif
+
 #if defined(BEARSSL_SSL_BASIC) && defined(BEARSSL_SSL_AEAD_ONLY)
 #error "BEARSSL_SSL_BASIC and BEARSSL_SSL_AEAD_ONLY select different cipher profiles, define at most one"
 #endif
@@ -123,6 +128,18 @@ class WiFiClientSecureCtx : public WiFiClient {
     void setClientRSACert(const X509List *cert, const PrivateKey *sk);
     void setClientECCert(const X509List *cert, const PrivateKey *sk,
                          unsigned allowed_usages, unsigned cert_issuer_key_type);
+
+    // Same as setClientRSACert(), with the RSA/PSS signatures that TLS 1.3 requires as well
+    void setClientRSACertPSS(const X509List *cert, const PrivateKey *sk);
+
+    // Connect with TLS 1.3 only.  The TLS 1.3 code is linked only if this or setTLS13OrOlder()
+    // is called (or with BEARSSL_SSL_TLS13_ONLY, which makes it the default and leaves TLS 1.2
+    // clients out).
+    void setTLS13();
+
+    // Connect with TLS 1.3, or with an older version down to the minimum of setSSLVersion(),
+    // whichever the server selects.
+    void setTLS13OrOlder();
 
     // Sets the requested buffer size for transmit and receive
     void setBufferSizes(int recv, int xmit);
@@ -236,6 +253,18 @@ class WiFiClientSecureCtx : public WiFiClient {
     const PrivateKey *_sk;
     unsigned _allowed_usages;
     unsigned _cert_issuer_key_type;
+    // Set along with the certificate, so that the signature code is linked only if there is one
+    void (*_installClientCert)(WiFiClientSecureCtx *ctx) = nullptr;
+    static void _installClientRSACert(WiFiClientSecureCtx *ctx);
+    static void _installClientRSACertPSS(WiFiClientSecureCtx *ctx);
+    static void _installClientECCert(WiFiClientSecureCtx *ctx);
+
+    // Starts the handshake; set by setTLS13() so that only the needed version is linked
+    int (*_resetClient)(void *ctx, const char *hostName);
+    static int _resetClientTLS12(void *self, const char *hostName);
+    static int _resetClientTLS13(void *self, const char *hostName);
+    static int _resetClientTLS13OrOlder(void *self, const char *hostName);
+    void _addTLS13Suites(size_t num);
 
     // Methods for handling server.available() call which returns a client connection.
     friend class WiFiClientSecure; // access to private context constructors
@@ -350,6 +379,8 @@ class WiFiClientSecure : public WiFiClient {
     void setX509Time(time_t now) { _ctx->setX509Time(now); }
     // Install a client certificate for this connection, in case the server requires it (i.e. MQTT)
     void setClientRSACert(const X509List *cert, const PrivateKey *sk) { _ctx->setClientRSACert(cert, sk); }
+    // With the RSA/PSS signatures that TLS 1.3 requires as well
+    void setClientRSACertPSS(const X509List *cert, const PrivateKey *sk) { _ctx->setClientRSACertPSS(cert, sk); }
     void setClientECCert(const X509List *cert, const PrivateKey *sk,
                          unsigned allowed_usages, unsigned cert_issuer_key_type) {
       _ctx->setClientECCert(cert, sk, allowed_usages, cert_issuer_key_type);
@@ -371,6 +402,11 @@ class WiFiClientSecure : public WiFiClient {
     // These may be in PROGMEM or RAM, either will run properly
     bool setCiphers(const uint16_t *cipherAry, int cipherCount) { return _ctx->setCiphers(cipherAry, cipherCount); }
     bool setCiphers(const std::vector<uint16_t> list) { return _ctx->setCiphers(list); }
+    // Connect with TLS 1.3 only (see WiFiClientSecureCtx)
+    void setTLS13() { _ctx->setTLS13(); }
+    // Connect with TLS 1.3 or an older version, at the server's choice
+    void setTLS13OrOlder() { _ctx->setTLS13OrOlder(); }
+
     bool setCiphersLessSecure() { return _ctx->setCiphersLessSecure(); } // Only use the limited set of RSA ciphers without EC
 
     // Limit the TLS versions BearSSL will connect with.  Default is

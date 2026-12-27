@@ -953,7 +953,7 @@ extern "C" bool SigningVerifier_verify(PublicKey *_pubKey, UpdaterHashClass *has
   } else {
     br_ecdsa_vrfy vrfy = br_ecdsa_vrfy_raw_get_default();
     // The EC verifier actually does the compare, unlike the RSA one
-    return vrfy(br_ec_get_default(), hash->hash(), hash->len(), _pubKey->getEC(), (const unsigned char *)signature, signatureLen);
+    return vrfy(&br_ec_nist_m15, hash->hash(), hash->len(), _pubKey->getEC(), (const unsigned char *)signature, signatureLen);
   }
 };
 
@@ -971,9 +971,14 @@ bool SigningVerifier::verify(UpdaterHashClass *hash, const void *signature, uint
 #endif
 }
 
+extern "C" int bssl_call_reset(int (*reset)(void *ctx, const char *hostName), void *ctx, const char *hostName) {
+  return reset(ctx, hostName);
+}
+
 #if !CORE_MOCK
 
 // Second stack thunked helpers
+make_stack_thunk(bssl_call_reset);
 make_stack_thunk(br_ssl_engine_recvapp_ack);
 make_stack_thunk(br_ssl_engine_recvapp_buf);
 make_stack_thunk(br_ssl_engine_recvrec_ack);

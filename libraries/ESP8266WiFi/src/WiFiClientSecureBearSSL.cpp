@@ -49,6 +49,7 @@ extern "C" {
 #if !CORE_MOCK
 
 // The BearSSL thunks in use for now
+#define bssl_call_reset thunk_bssl_call_reset
 #define br_ssl_engine_recvapp_ack thunk_br_ssl_engine_recvapp_ack
 #define br_ssl_engine_recvapp_buf thunk_br_ssl_engine_recvapp_buf
 #define br_ssl_engine_recvrec_ack thunk_br_ssl_engine_recvrec_ack
@@ -92,6 +93,11 @@ void WiFiClientSecureCtx::_clear() {
   _cipher_cnt = 0;
   _tls_min = BEARSSL_TLS_MIN_DEFAULT;
   _tls_max = BR_TLS12;
+#ifdef BEARSSL_SSL_TLS13_ONLY
+  setTLS13();
+#else
+  _resetClient = _resetClientTLS12;
+#endif
 }
 
 void WiFiClientSecureCtx::_clearAuthenticationSettings() {
@@ -165,7 +171,16 @@ WiFiClientSecureCtx::WiFiClientSecureCtx(ClientContext *client,
 void WiFiClientSecureCtx::setClientRSACert(const X509List *chain, const PrivateKey *sk) {
   _chain = chain;
   _sk = sk;
+  _installClientCert = _installClientRSACert;
 }
+
+#ifndef BEARSSL_SSL_BASIC
+void WiFiClientSecureCtx::setClientRSACertPSS(const X509List *chain, const PrivateKey *sk) {
+  _chain = chain;
+  _sk = sk;
+  _installClientCert = _installClientRSACertPSS;
+}
+#endif
 
 void WiFiClientSecureCtx::setClientECCert(const X509List *chain,
                                         const PrivateKey *sk, unsigned allowed_usages, unsigned cert_issuer_key_type) {
@@ -173,6 +188,7 @@ void WiFiClientSecureCtx::setClientECCert(const X509List *chain,
   _sk = sk;
   _allowed_usages = allowed_usages;
   _cert_issuer_key_type = cert_issuer_key_type;
+  _installClientCert = _installClientECCert;
 }
 
 void WiFiClientSecureCtx::setBufferSizes(int recv, int xmit) {
@@ -970,6 +986,17 @@ extern "C" {
     BR_TLS_RSA_WITH_AES_128_CBC_SHA };
 #endif
 
+#ifndef BEARSSL_SSL_BASIC
+  // The curves for ECDHE and ECDSA
+  static void br_ssl_install_ec(br_ssl_engine_context *eng) {
+#ifdef BEARSSL_SSL_NO_X25519
+    br_ssl_engine_set_ec(eng, &br_ec_nist_m15);
+#else
+    br_ssl_engine_set_default_ec(eng);
+#endif
+  }
+#endif
+
   // Install hashes into the SSL engine
   static void br_ssl_client_install_hashes(br_ssl_engine_context *eng) {
 #ifndef BEARSSL_SSL_AEAD_ONLY
@@ -1006,24 +1033,35 @@ extern "C" {
 #endif
     br_ssl_engine_set_default_rsavrfy(&cc->eng);
 #ifndef BEARSSL_SSL_BASIC
-    br_ssl_engine_set_default_ecdsa(&cc->eng);
+    br_ssl_install_ec(&cc->eng);
+    br_ssl_engine_set_ecdsa(&cc->eng, &br_ecdsa_i15_vrfy_asn1);
 #endif
     br_ssl_client_install_hashes(&cc->eng);
 #ifndef BEARSSL_SSL_AEAD_ONLY
     br_ssl_engine_set_prf10(&cc->eng, &br_tls10_prf);
 #endif
+#ifndef BEARSSL_SSL_TLS13_ONLY
     br_ssl_engine_set_prf_sha256(&cc->eng, &br_tls12_sha256_prf);
     br_ssl_engine_set_prf_sha384(&cc->eng, &br_tls12_sha384_prf);
+#endif
 #ifndef BEARSSL_SSL_AEAD_ONLY
     br_ssl_engine_set_default_aes_cbc(&cc->eng);
 #endif
 #ifndef BEARSSL_SSL_BASIC
+#ifdef BEARSSL_SSL_TLS13_ONLY
+    // The algorithms alone: TLS 1.3 has its own record classes
+    br_ssl_engine_set_aes_ctr(&cc->eng, &br_aes_ct_ctr_vtable);
+    br_ssl_engine_set_ghash(&cc->eng, &br_ghash_ctmul32);
+    br_ssl_engine_set_chacha20(&cc->eng, &br_chacha20_ct_run);
+    br_ssl_engine_set_poly1305(&cc->eng, &br_poly1305_ctmul32_run);
+#else
     br_ssl_engine_set_default_aes_gcm(&cc->eng);
 #ifndef BEARSSL_SSL_AEAD_ONLY
     br_ssl_engine_set_default_aes_ccm(&cc->eng);
     br_ssl_engine_set_default_des_cbc(&cc->eng);
 #endif
     br_ssl_engine_set_default_chapol(&cc->eng);
+#endif
 #endif
   }
 
@@ -1036,7 +1074,7 @@ extern "C" {
     br_ssl_engine_set_versions(&cc->eng, BEARSSL_TLS_MIN_DEFAULT, BR_TLS12);
     br_ssl_engine_set_suites(&cc->eng, suites, (sizeof suites) / (sizeof suites[0]));
 #ifndef BEARSSL_SSL_BASIC
-    br_ssl_engine_set_default_ec(&cc->eng);
+    br_ssl_install_ec(&cc->eng);
 #endif
 
     br_ssl_client_install_hashes(&cc->eng);
@@ -1166,6 +1204,103 @@ std::shared_ptr<unsigned char> WiFiClientSecureCtx::_alloc_iobuf(size_t sz)
   return sptr;
 }
 
+// The key type decides which one is used, whichever function set the key.
+void WiFiClientSecureCtx::_installClientRSACert(WiFiClientSecureCtx *ctx) {
+  if (!ctx->_sk->isRSA()) {
+#ifndef BEARSSL_SSL_BASIC
+    _installClientECCert(ctx);
+#endif
+    return;
+  }
+#ifdef BEARSSL_SSL_TLS13_ONLY
+  _installClientRSACertPSS(ctx);
+#else
+  br_ssl_client_set_single_rsa(ctx->_sc.get(), ctx->_chain ? ctx->_chain->getX509Certs() : nullptr,
+                               ctx->_chain ? ctx->_chain->getCount() : 0,
+                               ctx->_sk->getRSA(), br_rsa_pkcs1_sign_get_default());
+#endif
+}
+
+void WiFiClientSecureCtx::_installClientECCert(WiFiClientSecureCtx *ctx) {
+  if (ctx->_sk->isRSA()) {
+    _installClientRSACert(ctx);
+    return;
+  }
+#ifndef BEARSSL_SSL_BASIC
+  br_ssl_client_set_single_ec(ctx->_sc.get(), ctx->_chain ? ctx->_chain->getX509Certs() : nullptr,
+                              ctx->_chain ? ctx->_chain->getCount() : 0,
+                              ctx->_sk->getEC(), ctx->_allowed_usages, ctx->_cert_issuer_key_type,
+                              br_ssl_engine_get_ec(ctx->_eng), br_ecdsa_sign_asn1_get_default());
+#endif
+}
+
+#ifndef BEARSSL_SSL_BASIC
+void WiFiClientSecureCtx::_installClientRSACertPSS(WiFiClientSecureCtx *ctx) {
+  if (!ctx->_sk->isRSA()) {
+    _installClientECCert(ctx);
+    return;
+  }
+  br_rsa_pkcs1_sign pkcs1 = nullptr;
+#ifndef BEARSSL_SSL_TLS13_ONLY
+  pkcs1 = br_rsa_pkcs1_sign_get_default();
+#endif
+  br_ssl_client_set_single_rsapss(ctx->_sc.get(), ctx->_chain ? ctx->_chain->getX509Certs() : nullptr,
+                                  ctx->_chain ? ctx->_chain->getCount() : 0,
+                                  ctx->_sk->getRSA(), pkcs1, br_rsa_pss_sign_get_default());
+}
+#endif
+
+#ifndef BEARSSL_SSL_TLS13_ONLY
+int WiFiClientSecureCtx::_resetClientTLS12(void *self, const char *hostName) {
+  WiFiClientSecureCtx *ctx = static_cast<WiFiClientSecureCtx *>(self);
+  return br_ssl_client_reset(ctx->_sc.get(), hostName, ctx->_session ? 1 : 0);
+}
+#endif
+
+#ifndef BEARSSL_SSL_BASIC
+// Without a list from setCiphers(), puts the TLS 1.3 suites before 'num' of the configured ones.
+void WiFiClientSecureCtx::_addTLS13Suites(size_t num) {
+  static const uint16_t suites13_P[] PROGMEM = {
+    BR_TLS13_CHACHA20_POLY1305_SHA256,
+    BR_TLS13_AES_128_GCM_SHA256,
+    BR_TLS13_AES_256_GCM_SHA384
+  };
+  constexpr size_t num13 = sizeof(suites13_P) / sizeof(suites13_P[0]);
+  if (_cipher_list) {
+    return;
+  }
+  uint16_t suites[BR_MAX_CIPHER_SUITES];
+  num = std::min(num, BR_MAX_CIPHER_SUITES - num13);
+  memcpy_P(suites, suites13_P, sizeof(suites13_P));
+  memcpy(&suites[num13], _eng->suites_buf, num * sizeof(suites[0]));
+  br_ssl_engine_set_suites(_eng, suites, num13 + num);
+}
+
+int WiFiClientSecureCtx::_resetClientTLS13(void *self, const char *hostName) {
+  WiFiClientSecureCtx *ctx = static_cast<WiFiClientSecureCtx *>(self);
+  ctx->_addTLS13Suites(0);
+  br_ssl_client_set_default_rsapss(ctx->_sc.get());
+  return br_ssl_client_reset_tls13(ctx->_sc.get(), hostName);
+}
+
+void WiFiClientSecureCtx::setTLS13() {
+  _resetClient = _resetClientTLS13;
+}
+
+#ifndef BEARSSL_SSL_TLS13_ONLY
+int WiFiClientSecureCtx::_resetClientTLS13OrOlder(void *self, const char *hostName) {
+  WiFiClientSecureCtx *ctx = static_cast<WiFiClientSecureCtx *>(self);
+  ctx->_addTLS13Suites(ctx->_eng->suites_num);
+  br_ssl_client_set_default_rsapss(ctx->_sc.get());
+  return br_ssl_client_reset_any_version(ctx->_sc.get(), hostName);
+}
+
+void WiFiClientSecureCtx::setTLS13OrOlder() {
+  _resetClient = _resetClientTLS13OrOlder;
+}
+#endif
+#endif
+
 // Called by connect() to do the actual SSL setup and handshake.
 // Returns if the SSL handshake succeeded.
 bool WiFiClientSecureCtx::_connectSSL(const char* hostName) {
@@ -1213,19 +1348,15 @@ bool WiFiClientSecureCtx::_connectSSL(const char* hostName) {
   br_ssl_engine_set_versions(_eng, _tls_min, _tls_max);
 
   // Apply any client certificates, if supplied.
-  if (_sk && _sk->isRSA()) {
-    br_ssl_client_set_single_rsa(_sc.get(), _chain ? _chain->getX509Certs() : nullptr, _chain ? _chain->getCount() : 0,
-                                 _sk->getRSA(), br_rsa_pkcs1_sign_get_default());
-  } else if (_sk && _sk->isEC()) {
-#ifndef BEARSSL_SSL_BASIC
-    br_ssl_client_set_single_ec(_sc.get(), _chain ? _chain->getX509Certs() : nullptr, _chain ? _chain->getCount() : 0,
-                                _sk->getEC(), _allowed_usages,
-                                _cert_issuer_key_type, br_ec_get_default(), br_ecdsa_sign_asn1_get_default());
-#else
-    _freeSSL();
-    DEBUG_BSSL("_connectSSL: Attempting to use EC cert in minimal cipher mode (no EC)\n");
-    return false;
+  if (_sk && _installClientCert) {
+#ifdef BEARSSL_SSL_BASIC
+    if (_sk->isEC()) {
+      _freeSSL();
+      DEBUG_BSSL("_connectSSL: Attempting to use EC cert in minimal cipher mode (no EC)\n");
+      return false;
+    }
 #endif
+    _installClientCert(this);
   }
 
   // Restore session from the storage spot, if present
@@ -1233,7 +1364,8 @@ bool WiFiClientSecureCtx::_connectSSL(const char* hostName) {
     br_ssl_engine_set_session_parameters(_eng, _session->getSession());
   }
 
-  if (!br_ssl_client_reset(_sc.get(), hostName, _session?1:0)) {
+  // On the second stack: a TLS 1.3 client makes its key share right away
+  if (!bssl_call_reset(_resetClient, this, hostName)) {
     _freeSSL();
     DEBUG_BSSL("_connectSSL: Can't reset client\n");
     return false;
