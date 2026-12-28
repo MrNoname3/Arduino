@@ -267,7 +267,7 @@ Build-time Cipher Profiles
 
 * All SSL ciphers (default): every suite BearSSL implements, TLS 1.0 to 1.2.
 * Basic SSL ciphers (`-DBEARSSL_SSL_BASIC`): RSA key exchange with AES-CBC only, no elliptic curves.
-* TLS 1.2 ECDHE+AEAD ciphers only (`-DBEARSSL_SSL_AEAD_ONLY`): TLS 1.2 with ECDHE key exchange and ChaCha20-Poly1305 or AES-GCM only.  CBC, CCM, 3DES, static ECDH and RSA key exchange are left out, as are the TLS 1.0/1.1 PRF and the MD5, SHA-1 and SHA-224 hashes, so these are neither offered nor accepted in signatures or certificates.  `setSSLVersion()` refuses a minimum below `BR_TLS12` and `setCiphersLessSecure()` returns `false`.  Servers that only support older suites or SHA-1 signed certificates cannot be reached with this profile.
+* TLS 1.2 ECDHE+AEAD ciphers only (`-DBEARSSL_SSL_AEAD_ONLY`): TLS 1.2 with ECDHE key exchange and ChaCha20-Poly1305 or AES-GCM only.  CBC, CCM, 3DES, static ECDH and RSA key exchange are left out, as are the TLS 1.0/1.1 PRF and the MD5, SHA-1 and SHA-224 hashes, so these are neither offered nor accepted in signatures or certificates.  `setSSLVersion()` refuses a minimum below `BR_TLS12` and `setCiphersLessSecure()` returns `false`.  Servers that only support older suites or SHA-1 signed certificates cannot be reached with this profile, nor those without secure renegotiation (RFC 5746).
 
 The two flags are mutually exclusive.
 
