@@ -25,6 +25,10 @@ class ClientContext;
 class WiFiClient;
 
 #include <assert.h>
+#include <errno.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <algorithm>
 
 bool getDefaultPrivateGlobalSyncValue();
 
@@ -157,17 +161,8 @@ public:
 
     size_t getSize()
     {
-        if (_sock < 0)
-            return 0;
-        if (_inbufsize)
-            return _inbufsize;
-        ssize_t ret = mockFillInBuf(_sock, _inbuf, _inbufsize);
-        if (ret < 0)
-        {
-            abort();
-            return 0;
-        }
-        return ret;
+        _fill();
+        return _inbufsize;
     }
 
     int read()
@@ -178,13 +173,12 @@ public:
 
     size_t read(char* dst, size_t size)
     {
-        ssize_t ret = mockRead(_sock, dst, size, 0, _inbuf, _inbufsize);
-        if (ret < 0)
-        {
-            abort();
-            return 0;
-        }
-        return ret;
+        // as on the device: whatever is there, up to size
+        _fill();
+        size = std::min(size, _inbufsize);
+        memcpy(dst, _inbuf, size);
+        peekConsume(size);
+        return size;
     }
 
     int peek()
@@ -217,12 +211,14 @@ public:
 
     uint8_t state()
     {
-        (void)getSize();  // read on socket to force detect closed peer
-        return _sock >= 0 ? ESTABLISHED : CLOSED;
+        _fill();  // read on socket to force detect closed peer
+        return _sock >= 0 && !_eof ? ESTABLISHED : CLOSED;
     }
 
     size_t write(const char* data, size_t size)
     {
+        if (_sock < 0)
+            return 0;
         ssize_t ret = mockWrite(_sock, (const uint8_t*)data, size, _timeout_ms);
         if (ret < 0)
         {
@@ -306,6 +302,19 @@ public:
     }
 
 private:
+    void _fill()
+    {
+        if (_sock < 0 || _eof || _inbufsize == CCBUFSIZE)
+            return;
+        ssize_t ret = ::recv(_sock, _inbuf + _inbufsize, CCBUFSIZE - _inbufsize, MSG_DONTWAIT);
+        if (ret > 0)
+            _inbufsize += ret;
+        else if (ret == 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
+            _eof = true;  // what has arrived can still be read
+    }
+
+    bool _eof = false;
+
     discard_cb_t _discard_cb     = nullptr;
     void*        _discard_cb_arg = nullptr;
 
