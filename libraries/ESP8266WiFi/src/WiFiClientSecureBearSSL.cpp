@@ -69,6 +69,12 @@ extern "C" {
 
 namespace BearSSL {
 
+// Null when there is no memory: make_shared() would end in a panic, as the core has no exceptions
+template<typename T>
+static std::shared_ptr<T> _alloc_context() {
+  return std::shared_ptr<T>(new (std::nothrow) T());
+}
+
 void WiFiClientSecureCtx::_clear() {
   // TLS handshake may take more than the 5 second default timeout
   _timeout = 15000;
@@ -1150,7 +1156,7 @@ bool WiFiClientSecureCtx::setSSLVersion(uint32_t min, uint32_t max) {
 bool WiFiClientSecureCtx::_installClientX509Validator() {
   if (_use_insecure || _use_fingerprint || _use_self_signed) {
     // Use common insecure x509 authenticator
-    _x509_insecure = std::make_shared<struct br_x509_insecure_context>();
+    _x509_insecure = _alloc_context<br_x509_insecure_context>();
     if (!_x509_insecure) {
       DEBUG_BSSL("_installClientX509Validator: OOM for _x509_insecure\n");
       return false;
@@ -1159,7 +1165,7 @@ bool WiFiClientSecureCtx::_installClientX509Validator() {
     br_ssl_engine_set_x509(_eng, &_x509_insecure->vtable);
   } else if (_knownkey) {
     // Simple, pre-known public key authenticator, ignores cert completely.
-    _x509_knownkey = std::make_shared<br_x509_knownkey_context>();
+    _x509_knownkey = _alloc_context<br_x509_knownkey_context>();
     if (!_x509_knownkey) {
       DEBUG_BSSL("_installClientX509Validator: OOM for _x509_knownkey\n");
       return false;
@@ -1179,7 +1185,7 @@ bool WiFiClientSecureCtx::_installClientX509Validator() {
     br_ssl_engine_set_x509(_eng, &_x509_knownkey->vtable);
   } else {
     // X509 minimal validator.  Checks dates, cert chain for trusted CA, etc.
-    _x509_minimal = std::make_shared<br_x509_minimal_context>();
+    _x509_minimal = _alloc_context<br_x509_minimal_context>();
     if (!_x509_minimal) {
       DEBUG_BSSL("_installClientX509Validator: OOM for _x509_minimal\n");
       return false;
@@ -1324,7 +1330,7 @@ bool WiFiClientSecureCtx::_connectSSL(const char* hostName) {
   }
 #endif
 
-  _sc = std::make_shared<br_ssl_client_context>();
+  _sc = _alloc_context<br_ssl_client_context>();
   _eng = &_sc->eng; // Allocation/deallocation taken care of by the _sc shared_ptr
   _iobuf_in = _alloc_iobuf(_iobuf_in_size);
   _iobuf_out = _alloc_iobuf(_iobuf_out_size);
@@ -1408,7 +1414,7 @@ bool WiFiClientSecureCtx::_installServerX509Validator(const X509List *client_CA_
   if (client_CA_ta) {
     _ta = client_CA_ta;
     // X509 minimal validator.  Checks dates, cert chain for trusted CA, etc.
-    _x509_minimal = std::make_shared<br_x509_minimal_context>();
+    _x509_minimal = _alloc_context<br_x509_minimal_context>();
     if (!_x509_minimal) {
       _freeSSL();
       _oom_err = true;
@@ -1442,7 +1448,7 @@ bool WiFiClientSecureCtx::_connectSSLServerRSA(const X509List *chain,
     const X509List *client_CA_ta) {
   _freeSSL();
   _oom_err = false;
-  _sc_svr = std::make_shared<br_ssl_server_context>();
+  _sc_svr = _alloc_context<br_ssl_server_context>();
   _eng = &_sc_svr->eng; // Allocation/deallocation taken care of by the _sc shared_ptr
   _iobuf_in = _alloc_iobuf(_iobuf_in_size);
   _iobuf_out = _alloc_iobuf(_iobuf_out_size);
@@ -1486,7 +1492,7 @@ bool WiFiClientSecureCtx::_connectSSLServerEC(const X509List *chain,
 #ifndef BEARSSL_SSL_BASIC
   _freeSSL();
   _oom_err = false;
-  _sc_svr = std::make_shared<br_ssl_server_context>();
+  _sc_svr = _alloc_context<br_ssl_server_context>();
   _eng = &_sc_svr->eng; // Allocation/deallocation taken care of by the _sc shared_ptr
   _iobuf_in = _alloc_iobuf(_iobuf_in_size);
   _iobuf_out = _alloc_iobuf(_iobuf_out_size);
