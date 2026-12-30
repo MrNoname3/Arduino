@@ -124,6 +124,7 @@ static constexpr uint8_t DHCPACK      = 5;
 static constexpr uint8_t DHCPNAK      = 6;
 static constexpr uint8_t DHCPRELEASE  = 7;
 
+#define DHCP_OPTION_PAD 0
 #define DHCP_OPTION_SUBNET_MASK 1
 #define DHCP_OPTION_ROUTER 3
 #define DHCP_OPTION_DNS_SERVER 6
@@ -322,13 +323,19 @@ bool DhcpServer::add_dhcps_lease(uint8* macaddr)
         return false;
     }
 
-    pdhcps_pool          = (struct dhcps_pool*)zalloc(sizeof(struct dhcps_pool));
+    pdhcps_pool = (struct dhcps_pool*)zalloc(sizeof(struct dhcps_pool));
+    pback_node  = (list_node*)zalloc(sizeof(list_node));
+    if (pdhcps_pool == nullptr || pback_node == nullptr)
+    {
+        free(pdhcps_pool);
+        free(pback_node);
+        return false;
+    }
     pdhcps_pool->ip.addr = start_ip;
     memcpy(pdhcps_pool->mac, macaddr, sizeof(pdhcps_pool->mac));
     pdhcps_pool->lease_timer = this->lease_time;
     pdhcps_pool->type        = DHCPS_TYPE_STATIC;
     pdhcps_pool->state       = DHCPS_STATE_ONLINE;
-    pback_node               = (list_node*)zalloc(sizeof(list_node));
     pback_node->pnode        = pdhcps_pool;
     pback_node->pnext        = nullptr;
     node_insert_to_list(&plist, pback_node);
@@ -581,7 +588,7 @@ uint8_t DhcpServer::parse_options(uint8_t* optptr, sint16_t len)
 
     client.addr = client_address.addr;
 
-    u8_t* end  = optptr + len;
+    u8_t* end  = optptr + (len > 0 ? len : 0);
     u16_t type = 0;
 
     s.state = DHCPS_STATE_IDLE;
@@ -591,13 +598,32 @@ uint8_t DhcpServer::parse_options(uint8_t* optptr, sint16_t len)
 #if DHCPS_DEBUG
         os_printf("dhcps: (sint16_t)*optptr = %d\n", (sint16_t)*optptr);
 #endif
+        if (*optptr == DHCP_OPTION_PAD)
+        {
+            optptr++;
+            continue;
+        }
+
+        // every other option but the end has a length, and its data is inside the message
+        if (*optptr != DHCP_OPTION_END && (end - optptr < 2 || end - optptr < optptr[1] + 2))
+        {
+            break;
+        }
+
         switch ((sint16_t)*optptr)
         {
         case DHCP_OPTION_MSG_TYPE:  // 53
-            type = *(optptr + 2);
+            if (optptr[1] >= 1)
+            {
+                type = *(optptr + 2);
+            }
             break;
 
         case DHCP_OPTION_REQ_IPADDR:  // 50
+            if (optptr[1] < 4)
+            {
+                break;
+            }
             // os_printf("dhcps:0x%08x,0x%08x\n",client.addr,*(uint32*)(optptr+2));
             if (memcmp((char*)&client.addr, (char*)optptr + 2, 4) == 0)
             {
@@ -723,12 +749,8 @@ void DhcpServer::handle_dhcp(struct udp_pcb* pcb, struct pbuf* p, const ip_addr_
     (void)addr;
     (void)port;
 
-    struct dhcps_msg* pmsg_dhcps    = nullptr;
-    sint16_t          tlen          = 0;
-    u16_t             i             = 0;
-    u16_t             dhcps_msg_cnt = 0;
-    u8_t*             p_dhcps_msg   = nullptr;
-    u8_t*             data          = nullptr;
+    struct dhcps_msg* pmsg_dhcps = nullptr;
+    sint16_t          tlen       = 0;
 
 #if DHCPS_DEBUG
     os_printf("dhcps: handle_dhcp-> receive a packet\n");
@@ -744,40 +766,26 @@ void DhcpServer::handle_dhcp(struct udp_pcb* pcb, struct pbuf* p, const ip_addr_
         pbuf_free(p);
         return;
     }
-    p_dhcps_msg = (u8_t*)pmsg_dhcps;
-    tlen        = p->tot_len;
-    data        = (u8_t*)p->payload;
 
 #if DHCPS_DEBUG
-    os_printf("dhcps: handle_dhcp-> p->tot_len = %d\n", tlen);
+    os_printf("dhcps: handle_dhcp-> p->tot_len = %d\n", p->tot_len);
     os_printf("dhcps: handle_dhcp-> p->len = %d\n", p->len);
 #endif
 
-    for (i = 0; i < p->len; i++)
+    // what is longer than the message here is cut off, with the options that did not fit
+    tlen = pbuf_copy_partial(p, pmsg_dhcps, sizeof(struct dhcps_msg), 0);
+    if (tlen < (sint16_t)(DHCP_MSG_LEN + sizeof(MagicCookie)))
     {
-        p_dhcps_msg[dhcps_msg_cnt++] = data[i];
-    }
-
-    if (p->next != nullptr)
-    {
-#if DHCPS_DEBUG
-        os_printf("dhcps: handle_dhcp-> p->next != nullptr\n");
-        os_printf("dhcps: handle_dhcp-> p->next->tot_len = %d\n", p->next->tot_len);
-        os_printf("dhcps: handle_dhcp-> p->next->len = %d\n", p->next->len);
-#endif
-
-        data = (u8_t*)p->next->payload;
-        for (i = 0; i < p->next->len; i++)
-        {
-            p_dhcps_msg[dhcps_msg_cnt++] = data[i];
-        }
+        pbuf_free(p);
+        free(pmsg_dhcps);
+        return;
     }
 
 #if DHCPS_DEBUG
     os_printf("dhcps: handle_dhcp-> parse_msg(p)\n");
 #endif
 
-    switch (parse_msg(pmsg_dhcps, tlen - 240))
+    switch (parse_msg(pmsg_dhcps, tlen - (DHCP_MSG_LEN + sizeof(MagicCookie))))
     {
     case DHCPS_STATE_OFFER:  // 1
 #if DHCPS_DEBUG
@@ -1203,6 +1211,12 @@ uint32 DhcpServer::dhcps_client_update(u8* bssid, struct ipv4_addr* ip)
         {
             ip = nullptr;
         }
+        else if (ntohl(ip->addr) < ntohl(start_ip) || ntohl(ip->addr) > ntohl(end_ip))
+        {
+            // only the pool's own addresses, which also bounds the list
+            renew = false;
+            return IPADDR_ANY;
+        }
         else
         {
             type = DHCPS_TYPE_STATIC;
@@ -1338,6 +1352,13 @@ uint32 DhcpServer::dhcps_client_update(u8* bssid, struct ipv4_addr* ip)
         else
         {
             pdhcps_pool = (struct dhcps_pool*)zalloc(sizeof(struct dhcps_pool));
+            pback_node  = (list_node*)zalloc(sizeof(list_node));
+            if (pdhcps_pool == nullptr || pback_node == nullptr)
+            {
+                free(pdhcps_pool);
+                free(pback_node);
+                return IPADDR_ANY;
+            }
             if (ip != nullptr)
             {
                 pdhcps_pool->ip.addr = ip->addr;
@@ -1349,18 +1370,19 @@ uint32 DhcpServer::dhcps_client_update(u8* bssid, struct ipv4_addr* ip)
             else  // no ip to distribute
             {
                 free(pdhcps_pool);
+                free(pback_node);
                 return IPADDR_ANY;
             }
             if (pdhcps_pool->ip.addr > end_ip)
             {
                 free(pdhcps_pool);
+                free(pback_node);
                 return IPADDR_ANY;
             }
             memcpy(pdhcps_pool->mac, bssid, sizeof(pdhcps_pool->mac));
             pdhcps_pool->lease_timer = this->lease_time;
             pdhcps_pool->type        = type;
             pdhcps_pool->state       = DHCPS_STATE_ONLINE;
-            pback_node               = (list_node*)zalloc(sizeof(list_node));
             pback_node->pnode        = pdhcps_pool;
             pback_node->pnext        = nullptr;
             node_insert_to_list(&plist, pback_node);
