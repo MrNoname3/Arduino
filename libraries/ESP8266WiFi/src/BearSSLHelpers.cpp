@@ -938,7 +938,7 @@ uint32_t SigningVerifier::length()
   } else if (_pubKey->isRSA()) {
     return _pubKey->getRSA()->nlen;
   } else if (_pubKey->isEC()) {
-    return _pubKey->getEC()->qlen;
+    return _pubKey->getEC()->qlen - 1; // r and s, as long as the point without its format byte
   } else {
     return 0;
   }
