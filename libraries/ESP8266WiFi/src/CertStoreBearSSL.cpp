@@ -214,6 +214,14 @@ const br_x509_trust_anchor *CertStore::findHashedTA(void *ctx, void *hashed_dn, 
       }
 
       br_x509_trust_anchor *ta = (br_x509_trust_anchor*)cs->_x509->getTrustAnchors();
+      // The hash replaces the name, which may be the shorter of the two
+      void *dn = cs->_x509->getCount() ? realloc(ta->dn.data, sizeof(ci.sha256)) : nullptr;
+      if (!dn) {
+        DEBUG_BSSL("CertStore::findHashedTA: Can't use the certificate, or OOM\n");
+        freeHashedTA(cs, nullptr);
+        return nullptr;
+      }
+      ta->dn.data = (unsigned char*)dn;
       memcpy(ta->dn.data, ci.sha256, sizeof(ci.sha256));
       ta->dn.len = sizeof(ci.sha256);
 
