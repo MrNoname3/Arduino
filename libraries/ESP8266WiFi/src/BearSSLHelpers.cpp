@@ -849,7 +849,7 @@ bool X509List::append(const uint8_t *derCert, size_t derLen) {
   br_x509_certificate *saveCert = _cert;
   _cert = (br_x509_certificate*)realloc(_cert, (numCerts + _count) * sizeof(br_x509_certificate));
   if (!_cert) {
-    free(newCerts);
+    brssl::free_certificates(newCerts, numCerts);
     _cert = saveCert;
     return false;
   }
@@ -859,18 +859,29 @@ bool X509List::append(const uint8_t *derCert, size_t derLen) {
   // Build TAs for each certificate
   br_x509_trust_anchor *saveTa = _ta;
   _ta = (br_x509_trust_anchor*)realloc(_ta, (numCerts + _count) * sizeof(br_x509_trust_anchor));
+  size_t built = 0;
   if (!_ta) {
     _ta = saveTa;
-    return false;
-  }
-  for (size_t i = 0; i < numCerts; i++) {
-    br_x509_trust_anchor *newTa = brssl::certificate_to_trust_anchor(&_cert[_count + i]);
-    if (newTa) {
-      _ta[_count + i ] = *newTa;
+  } else {
+    while (built < numCerts) {
+      br_x509_trust_anchor *newTa = brssl::certificate_to_trust_anchor(&_cert[_count + built]);
+      if (!newTa) {
+        break; // OOM, or a certificate which cannot be read
+      }
+      _ta[_count + built] = *newTa;
       free(newTa);
-    } else {
-      return false; // OOM
+      built++;
     }
+  }
+  if (built < numCerts) {
+    // _count stays, so nothing else would free what was added past it
+    for (size_t i = 0; i < built; i++) {
+      brssl::free_ta_contents(&_ta[_count + i]);
+    }
+    for (size_t i = 0; i < numCerts; i++) {
+      free(_cert[_count + i].data);
+    }
+    return false;
   }
   _count += numCerts;
 
