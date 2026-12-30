@@ -96,6 +96,7 @@ int CertStore::initCertStore(fs::FS &fs, const char *indexFileName, const char *
   if (!_indexName || !_dataName) {
     free(_indexName);
     free(_dataName);
+    _indexName = _dataName = nullptr;
     return 0;
   }
   memcpy_P(_indexName, indexFileName, strlen_P(indexFileName) + 1);
