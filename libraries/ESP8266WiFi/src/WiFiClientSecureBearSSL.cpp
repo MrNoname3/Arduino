@@ -1330,6 +1330,13 @@ bool WiFiClientSecureCtx::_connectSSL(const char* hostName) {
   }
 #endif
 
+  // A key that could not be read is neither: there is nothing to hand to the engine
+  if ((_knownkey && !_knownkey->isRSA() && !_knownkey->isEC()) ||
+      (_sk && _installClientCert && !_sk->isRSA() && !_sk->isEC())) {
+    DEBUG_BSSL("_connectSSL: The known key or the client key is not valid\n");
+    return false;
+  }
+
   _sc = _alloc_context<br_ssl_client_context>();
   _eng = &_sc->eng; // Allocation/deallocation taken care of by the _sc shared_ptr
   _iobuf_in = _alloc_iobuf(_iobuf_in_size);
