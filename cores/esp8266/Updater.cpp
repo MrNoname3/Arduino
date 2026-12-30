@@ -120,6 +120,12 @@ bool UpdaterClass::begin(size_t size, int command, int ledPin, uint8_t ledOn) {
   //size of the update rounded to a sector
   size_t roundedSize = (size + FLASH_SECTOR_SIZE - 1) & (~(FLASH_SECTOR_SIZE - 1));
 
+  // a size close to 2^32 rounds up to 0, which would fit anywhere
+  if(roundedSize < size) {
+    _setError(UPDATE_ERROR_SPACE);
+    return false;
+  }
+
   if (command == U_FLASH) {
     //address of the end of the space available for sketch and update
     uintptr_t updateEndAddress = FS_start - 0x40200000;
