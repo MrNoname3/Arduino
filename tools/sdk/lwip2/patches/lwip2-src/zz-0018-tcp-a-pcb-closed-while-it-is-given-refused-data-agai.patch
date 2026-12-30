@@ -1,0 +1,20 @@
+tcp: a pcb closed while it is given refused data again is only marked
+
+diff --git a/src/core/tcp_in.c b/src/core/tcp_in.c
+index 9c9ae7ac..b351d285 100644
+--- a/src/core/tcp_in.c
++++ b/src/core/tcp_in.c
+@@ -420,8 +420,11 @@ tcp_input(struct pbuf *p, struct netif *inp)
+ 
+     /* If there is data which was previously "refused" by upper layer */
+     if (pcb->refused_data != NULL) {
+-      if (tcp_process_refused_data(pcb) == ERR_ABRT) {
+-        /* pcb has been aborted and is gone */
++      /* as below, a pcb that is closed meanwhile is only marked */
++      tcp_input_pcb = pcb;
++      err = tcp_process_refused_data(pcb);
++      if ((err == ERR_ABRT) || tcp_input_delayed_close(pcb)) {
++        /* pcb has been aborted or closed and is gone */
+         TCP_STATS_INC(tcp.drop);
+         MIB2_STATS_INC(mib2.tcpinerrs);
+         goto aborted;

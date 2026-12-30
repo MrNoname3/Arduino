@@ -91,6 +91,7 @@ extern "C"
 {
 #endif
 unsigned long millis(void);
+unsigned long os_random(void);
 #ifdef __cplusplus
 }
 #endif
@@ -100,7 +101,7 @@ unsigned long millis(void);
 // (previous version was `#define sys_now millis`)
 #define sys_now() ((u32_t)millis())
 
-#define LWIP_RAND r_rand	// old lwip uses this useful undocumented function
+#define LWIP_RAND() ((u32_t)os_random())
 #define IPSTR "%d.%d.%d.%d"
 #define IP2STR(ipaddr) ip4_addr1_16(ipaddr), \
     ip4_addr2_16(ipaddr), \

@@ -1,0 +1,41 @@
+dns: a response's name is compared to the end of the query's and no further
+
+diff --git a/src/core/dns.c b/src/core/dns.c
+index 9d2f61ed..e74bf279 100644
+--- a/src/core/dns.c
++++ b/src/core/dns.c
+@@ -671,7 +671,8 @@ dns_compare_name(const char *query, struct pbuf *p, u16_t start_offset)
+         if (c < 0) {
+           return 0xFFFF;
+         }
+-        if (lwip_tolower((*query)) != lwip_tolower((u8_t)c)) {
++        /* the end of the query: the name in the response is longer */
++        if ((*query == 0) || (lwip_tolower((*query)) != lwip_tolower((u8_t)c))) {
+           return 0xFFFF;
+         }
+         if (response_offset == 0xFFFF) {
+@@ -682,7 +683,12 @@ dns_compare_name(const char *query, struct pbuf *p, u16_t start_offset)
+         ++query;
+         --n;
+       }
+-      ++query;
++      /* a label ends where the query has a dot, or its own end */
++      if (*query == '.') {
++        ++query;
++      } else if (*query != 0) {
++        return 0xFFFF;
++      }
+     }
+     n = pbuf_try_get_at(p, response_offset);
+     if (n < 0) {
+@@ -690,6 +696,10 @@ dns_compare_name(const char *query, struct pbuf *p, u16_t start_offset)
+     }
+   } while (n != 0);
+ 
++  if (*query != 0) {
++    /* the name in the response is shorter */
++    return 0xFFFF;
++  }
+   if (response_offset == 0xFFFF) {
+     /* would overflow */
+     return 0xFFFF;

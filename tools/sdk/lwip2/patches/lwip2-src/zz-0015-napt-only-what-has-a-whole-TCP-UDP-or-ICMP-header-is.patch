@@ -1,0 +1,67 @@
+napt: only what has a whole TCP, UDP or ICMP header is translated
+
+diff --git a/src/core/ipv4/ip4.c b/src/core/ipv4/ip4.c
+index 0228b243..7fea2db2 100644
+--- a/src/core/ipv4/ip4.c
++++ b/src/core/ipv4/ip4.c
+@@ -741,6 +741,37 @@ ip_napt_modify_addr(struct ip_hdr *iphdr, ip4_addr_p_t *field, u32_t newval)
+   field->addr = newval;
+ }
+ 
++/**
++ * Whether the TCP, UDP or ICMP header that NAPT reads and rewrites is in the
++ * first pbuf: a packet may be shorter, and only a first fragment has one.
++ */
++static int
++ip_napt_has_header(const struct pbuf *p, const struct ip_hdr *iphdr)
++{
++  u16_t len;
++
++  switch (IPH_PROTO(iphdr)) {
++#if LWIP_TCP
++    case IP_PROTO_TCP:
++      len = TCP_HLEN;
++      break;
++#endif
++#if LWIP_UDP
++    case IP_PROTO_UDP:
++      len = UDP_HLEN;
++      break;
++#endif
++#if LWIP_ICMP
++    case IP_PROTO_ICMP:
++      len = sizeof(struct icmp_echo_hdr);
++      break;
++#endif
++    default:
++      return 1;
++  }
++  return ((IPH_OFFSET(iphdr) & PP_HTONS(IP_OFFMASK)) == 0) && (p->len >= IPH_HL_BYTES(iphdr) + len);
++}
++
+ /**
+  * NAPT for an input packet. It checks weather the destination is on NAPT
+  * table and modifythe packet destination address and port if needed.
+@@ -755,7 +786,7 @@ ip_napt_recv(struct pbuf *p, struct ip_hdr *iphdr)
+   struct portmap_table *m;
+   struct napt_table *t;
+ 
+-  if (!napt_data)
++  if (!napt_data || !ip_napt_has_header(p, iphdr))
+     return;
+ 
+ #if LWIP_ICMP
+@@ -858,9 +889,12 @@ ip_napt_recv(struct pbuf *p, struct ip_hdr *iphdr)
+ static err_t
+ ip_napt_forward(struct pbuf *p, struct ip_hdr *iphdr, struct netif *inp, struct netif *outp)
+ {
+-  if (!inp->napt){
++  if (!inp->napt || !napt_data){
+     return ERR_OK;
+   }
++  if (!ip_napt_has_header(p, iphdr)) {
++    return ERR_RTE;
++  }
+ 
+ #if LWIP_ICMP
+   /* NAPT for ICMP Echo Request using identifier */

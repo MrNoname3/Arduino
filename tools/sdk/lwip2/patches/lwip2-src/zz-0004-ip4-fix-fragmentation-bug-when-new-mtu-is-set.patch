@@ -1,0 +1,16 @@
+ip4: fix fragmentation bug when new mtu is set
+From lwIP, by kracsta11
+
+diff --git a/src/core/ipv4/ip4_frag.c b/src/core/ipv4/ip4_frag.c
+index a445530e..cbe5fa64 100644
+--- a/src/core/ipv4/ip4_frag.c
++++ b/src/core/ipv4/ip4_frag.c
+@@ -849,7 +849,7 @@ ip4_frag(struct pbuf *p, struct netif *netif, const ip4_addr_t *dest)
+ #endif /* LWIP_NETIF_TX_SINGLE_PBUF */
+ 
+     /* Correct header */
+-    last = (left <= netif->mtu - IP_HLEN);
++    last = (left <= fragsize);
+ 
+     /* Set new offset and MF flag */
+     tmp = (IP_OFFMASK & (ofo));

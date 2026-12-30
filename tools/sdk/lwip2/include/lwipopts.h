@@ -1139,7 +1139,7 @@
  * This is overridable but should only be needed by very small targets
  * or when using against non standard DNS servers. */
 #if !defined LWIP_DNS_SECURE || defined __DOXYGEN__
-#define LWIP_DNS_SECURE 0 // (LWIP_DNS_SECURE_RAND_XID | LWIP_DNS_SECURE_NO_MULTIPLE_OUTSTANDING | LWIP_DNS_SECURE_RAND_SRC_PORT)
+#define LWIP_DNS_SECURE (LWIP_DNS_SECURE_RAND_XID | LWIP_DNS_SECURE_NO_MULTIPLE_OUTSTANDING | LWIP_DNS_SECURE_RAND_SRC_PORT)
 #endif
 
 /* A list of DNS security features follows */
@@ -3582,6 +3582,11 @@ extern "C" {
  */
 #define TCP_RANDOM_PORT 1
 
+/**
+ * LWIP_HOOK_TCP_ISN: an initial sequence number nobody can tell in advance
+ */
+#define LWIP_HOOK_TCP_ISN(local_ip, local_port, remote_ip, remote_port) ((void)(local_ip), LWIP_RAND())
+
 /*
    --------------------------------------------------
    ------------------ DHCP options ------------------
@@ -3626,6 +3631,12 @@ extern void lwip_hook_dhcp_amend_options(struct netif *netif, struct dhcp *dhcp,
 //#define SNTP_GET_SERVERS_FROM_DHCP        // implicitely enabled by LWIP_DHCP_GET_NTP_SRV
 
 #define SNTP_SERVER_DNS 1                   // enable SNTP support DNS names through sntp_setservername / sntp_getservername
+
+// The clock decides which certificates are valid, so only an answer to our own request sets it:
+// it comes from the server asked and carries the transmit timestamp of the request, which is
+// random (the clock is not compensated with it, SNTP_COMP_ROUNDTRIP is 0).
+#define SNTP_CHECK_RESPONSE 2
+#define SNTP_GET_SYSTEM_TIME_NTP(sec,frac) do { (sec) = (s32_t)LWIP_RAND(); (frac) = LWIP_RAND(); } while (0)
 
 #define SNTP_SET_SYSTEM_TIME_US(t,us)	do { struct timeval tv = { t, us }; settimeofday(&tv, (struct timezone*)0xFeedC0de); } while (0)
 

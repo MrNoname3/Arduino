@@ -1,0 +1,84 @@
+tcp: the MSS only from the handshake, a window no segment can pass, no aborted pcb touched
+
+- An MSS option counted in any segment, and before its sequence number was looked at.
+- A segment written before the peer's MSS or window was known made the room left in it negative.
+- A segment on the out-of-order queue takes over the FIN of one it covers, which could lie past the window.
+- A pcb the application aborts while it is given refused data again was read, and answered for, after it was freed.
+
+diff --git a/src/core/tcp_in.c b/src/core/tcp_in.c
+index a90dbac1..9c9ae7ac 100644
+--- a/src/core/tcp_in.c
++++ b/src/core/tcp_in.c
+@@ -420,10 +420,14 @@ tcp_input(struct pbuf *p, struct netif *inp)
+ 
+     /* If there is data which was previously "refused" by upper layer */
+     if (pcb->refused_data != NULL) {
+-      if ((tcp_process_refused_data(pcb) == ERR_ABRT) ||
+-          ((pcb->refused_data != NULL) && (tcplen > 0))) {
+-        /* pcb has been aborted or refused data is still refused and the new
+-           segment contains data */
++      if (tcp_process_refused_data(pcb) == ERR_ABRT) {
++        /* pcb has been aborted and is gone */
++        TCP_STATS_INC(tcp.drop);
++        MIB2_STATS_INC(mib2.tcpinerrs);
++        goto aborted;
++      }
++      if ((pcb->refused_data != NULL) && (tcplen > 0)) {
++        /* refused data is still refused and the new segment contains data */
+         if (pcb->rcv_ann_wnd == 0) {
+           /* this is a zero-window probe, we respond to it with current RCV.NXT
+           and drop the data segment */
+@@ -1620,6 +1624,15 @@ tcp_receive(struct tcp_pcb *pcb)
+           struct tcp_seg *cseg = pcb->ooseq;
+           seqno = pcb->ooseq->tcphdr->seqno;
+ 
++          if (TCP_TCPLEN(cseg) > pcb->rcv_wnd) {
++            /* A segment takes over the FIN of one it covers, which may then lie
++               past the window: the peer sends again what does not fit. */
++            TCPH_FLAGS_SET(cseg->tcphdr, TCPH_FLAGS(cseg->tcphdr) & ~(unsigned int)TCP_FIN);
++            if (cseg->len > pcb->rcv_wnd) {
++              cseg->len = (u16_t)pcb->rcv_wnd;
++              pbuf_realloc(cseg->p, cseg->len);
++            }
++          }
+           pcb->rcv_nxt += TCP_TCPLEN(cseg);
+           LWIP_ASSERT("tcp_receive: ooseq tcplen > rcv_wnd\n",
+                       pcb->rcv_wnd >= TCP_TCPLEN(cseg));
+@@ -2012,7 +2025,11 @@ tcp_parseopt(struct tcp_pcb *pcb)
+           mss = (u16_t)(tcp_get_next_optbyte() << 8);
+           mss |= tcp_get_next_optbyte();
+           /* Limit the mss to the configured TCP_MSS and prevent division by zero */
+-          pcb->mss = ((mss > TCP_MSS) || (mss == 0)) ? TCP_MSS : mss;
++          /* Only the handshake announces it (RFC 9293, 3.7.1): in any other segment, which
++             has not been checked to be in the window here, it changes nothing. */
++          if ((flags & TCP_SYN) && ((pcb->state == SYN_SENT) || (pcb->state == SYN_RCVD))) {
++            pcb->mss = ((mss > TCP_MSS) || (mss == 0)) ? TCP_MSS : mss;
++          }
+           break;
+ #if LWIP_WND_SCALE
+         case LWIP_TCP_OPT_WS:
+diff --git a/src/core/tcp_out.c b/src/core/tcp_out.c
+index 8149d394..d93584b2 100644
+--- a/src/core/tcp_out.c
++++ b/src/core/tcp_out.c
+@@ -483,8 +483,9 @@ tcp_write(struct tcp_pcb *pcb, const void *arg, u16_t len, u8_t apiflags)
+ 
+     /* Usable space at the end of the last unsent segment */
+     unsent_optlen = LWIP_TCP_OPT_LENGTH_SEGMENT(last_unsent->flags, pcb);
+-    LWIP_ASSERT("mss_local is too small", mss_local >= last_unsent->len + unsent_optlen);
+-    space = mss_local - (last_unsent->len + unsent_optlen);
++    /* what was written before the peer announced its MSS and window may be longer */
++    space = (u16_t)(last_unsent->len + unsent_optlen);
++    space = (mss_local > space) ? (u16_t)(mss_local - space) : 0;
+ 
+     /*
+      * Phase 1: Copy data directly into an oversized pbuf.
+@@ -499,7 +500,7 @@ tcp_write(struct tcp_pcb *pcb, const void *arg, u16_t len, u8_t apiflags)
+     LWIP_ASSERT("unsent_oversize mismatch (pcb vs. last_unsent)",
+                 pcb->unsent_oversize == last_unsent->oversize_left);
+ #endif /* TCP_OVERSIZE_DBGCHECK */
+-    oversize = pcb->unsent_oversize;
++    oversize = LWIP_MIN(pcb->unsent_oversize, space);
+     if (oversize > 0) {
+       LWIP_ASSERT("inconsistent oversize vs. space", oversize <= space);
+       seg = last_unsent;

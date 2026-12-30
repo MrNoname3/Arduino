@@ -1,0 +1,21 @@
+ip4: Add length check in ip4_input
+From lwIP, by Erik Ekman
+
+diff --git a/src/core/ipv4/ip4.c b/src/core/ipv4/ip4.c
+index c21400f3..f38d8390 100644
+--- a/src/core/ipv4/ip4.c
++++ b/src/core/ipv4/ip4.c
+@@ -1181,6 +1181,13 @@ ip4_input(struct pbuf *p, struct netif *inp)
+   IP_STATS_INC(ip.recv);
+   MIB2_STATS_INC(mib2.ipinreceives);
+ 
++  if (p->len < IP_HLEN) {
++    pbuf_free(p);
++    IP6_STATS_INC(ip.lenerr);
++    IP6_STATS_INC(ip.drop);
++    return ERR_OK;
++  }
++
+   /* identify the IP header */
+   iphdr = (struct ip_hdr *)p->payload;
+   if (IPH_V(iphdr) != 4) {

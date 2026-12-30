@@ -1,0 +1,85 @@
+timeouts: a timer without memory to restart does not stop for good
+
+diff --git a/src/core/timeouts.c b/src/core/timeouts.c
+index 71db3c7d..3f16d30e 100644
+--- a/src/core/timeouts.c
++++ b/src/core/timeouts.c
+@@ -60,6 +60,7 @@
+ #include "lwip/dhcp6.h"
+ #include "lwip/sys.h"
+ #include "lwip/pbuf.h"
++#include "netif/ppp/ppp_opts.h"
+ 
+ #if LWIP_DEBUG_TIMERNAMES
+ #define HANDLER(x) x, #x
+@@ -123,6 +124,43 @@ static struct sys_timeo *next_timeout;
+ 
+ static u32_t current_timeout_due_time;
+ 
++#if MEMP_MEM_MALLOC
++/* A cyclic timer that finds no memory when it restarts itself would never run
++ * again, so there is room for each when the heap is exhausted. */
++static struct sys_timeo spare_timeouts[LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1];
++static u16_t spare_timeouts_used;
++
++static struct sys_timeo *
++sys_timeout_alloc(void)
++{
++  size_t i;
++  struct sys_timeo *timeout = (struct sys_timeo *)memp_malloc(MEMP_SYS_TIMEOUT);
++  for (i = 0; (timeout == NULL) && (i < LWIP_ARRAYSIZE(spare_timeouts)); i++) {
++    if ((spare_timeouts_used & (1U << i)) == 0) {
++      spare_timeouts_used = (u16_t)(spare_timeouts_used | (1U << i));
++      timeout = &spare_timeouts[i];
++    }
++  }
++  return timeout;
++}
++
++static void
++sys_timeout_free(struct sys_timeo *timeout)
++{
++  size_t i;
++  for (i = 0; i < LWIP_ARRAYSIZE(spare_timeouts); i++) {
++    if (timeout == &spare_timeouts[i]) {
++      spare_timeouts_used = (u16_t)(spare_timeouts_used & ~(1U << i));
++      return;
++    }
++  }
++  memp_free(MEMP_SYS_TIMEOUT, timeout);
++}
++#else /* MEMP_MEM_MALLOC */
++#define sys_timeout_alloc()   ((struct sys_timeo *)memp_malloc(MEMP_SYS_TIMEOUT))
++#define sys_timeout_free(t)   memp_free(MEMP_SYS_TIMEOUT, t)
++#endif /* MEMP_MEM_MALLOC */
++
+ #if LWIP_TESTMODE
+ struct sys_timeo**
+ sys_timeouts_get_next_timeout(void)
+@@ -185,7 +223,7 @@ sys_timeout_abs(u32_t abs_time, sys_timeout_handler handler, void *arg)
+ {
+   struct sys_timeo *timeout, *t;
+ 
+-  timeout = (struct sys_timeo *)memp_malloc(MEMP_SYS_TIMEOUT);
++  timeout = sys_timeout_alloc();
+   if (timeout == NULL) {
+     LWIP_ASSERT("sys_timeout: timeout != NULL, pool MEMP_SYS_TIMEOUT is empty", timeout != NULL);
+     return;
+@@ -333,7 +371,7 @@ sys_untimeout(sys_timeout_handler handler, void *arg)
+       } else {
+         prev_t->next = t->next;
+       }
+-      memp_free(MEMP_SYS_TIMEOUT, t);
++      sys_timeout_free(t);
+       return;
+     }
+   }
+@@ -385,7 +423,7 @@ sys_check_timeouts(void)
+                                  tmptimeout->handler_name, sys_now() - tmptimeout->time, arg));
+     }
+ #endif /* LWIP_DEBUG_TIMERNAMES */
+-    memp_free(MEMP_SYS_TIMEOUT, tmptimeout);
++    sys_timeout_free(tmptimeout);
+     if (handler != NULL) {
+       handler(arg);
+     }
